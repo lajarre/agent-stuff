@@ -968,13 +968,17 @@ function updateSessionEnv(ctx: ExtensionContext | null, enabled: boolean): void 
 }
 
 // Extension factories run before extension flag values are hydrated into runtime.flagValues,
-// so we inspect argv directly when deciding whether to register tools at load time.
+// and the same lag affects session_start/runtime checks, so inspect argv directly.
 function wasBooleanFlagPassed(flagName: string): boolean {
 	const flag = `--${flagName}`;
-	return process.argv.slice(2).includes(flag);
+	for (const arg of process.argv.slice(2)) {
+		if (arg === "--") break;
+		if (arg === flag) return true;
+	}
+	return false;
 }
 
-function shouldRegisterControlTools(pi: ExtensionAPI): boolean {
+function isControlEnabled(pi: ExtensionAPI): boolean {
 	return pi.getFlag(CONTROL_FLAG) === true || wasBooleanFlagPassed(CONTROL_FLAG);
 }
 
@@ -1022,14 +1026,14 @@ export default function (pi: ExtensionAPI) {
 
 	pi.registerMessageRenderer(SESSION_MESSAGE_TYPE, renderSessionMessage);
 
-	if (shouldRegisterControlTools(pi)) {
+	if (isControlEnabled(pi)) {
 		registerSessionTool(pi, state);
 		registerListSessionsTool(pi);
 	}
 	registerControlSessionsCommand(pi);
 
 	const refreshServer = async (ctx: ExtensionContext) => {
-		const enabled = pi.getFlag(CONTROL_FLAG) === true;
+		const enabled = isControlEnabled(pi);
 		if (!enabled) {
 			if (state.aliasTimer) {
 				clearInterval(state.aliasTimer);
@@ -1720,7 +1724,7 @@ function registerControlSessionsCommand(pi: ExtensionAPI): void {
 	pi.registerCommand("control-sessions", {
 		description: "List controllable sessions (from session-control sockets)",
 		handler: async (_args, ctx) => {
-			if (pi.getFlag(CONTROL_FLAG) !== true) {
+			if (!isControlEnabled(pi)) {
 				if (ctx.hasUI) {
 					ctx.ui.notify("Session control not enabled (use --session-control)", "warning");
 				}
